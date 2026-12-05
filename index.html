@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' blob: data:; img-src 'self' blob: data:; style-src 'self'; font-src 'self'; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>올리기 전 사진 점검기</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header class="top">
+  <h1>올리기 전 사진 점검기</h1>
+  <p class="tag">가렸는데, <b>AI는 읽습니다.</b></p>
+  <p class="lead">모자이크·형광펜으로 가린 사진, 올리기 전에 10초만. 가린 곳을 짚으면 AI가 직접 읽어 보고, 읽히면 그 자리에서 완전히 덮어 드려요. 안 가린 개인정보와 사진 파일 속 위치 정보도 찾아요.</p>
+</header>
+
+<main>
+  <section id="start" class="card">
+    <label class="pick">
+      <input id="file" type="file" accept="image/*">
+      <span>사진 고르기</span>
+    </label>
+    <p class="or">또는 예시 사진으로 해 보기 <small>(지어낸 값만 들어 있어요)</small></p>
+    <div id="samples" class="samples"></div>
+    <ul class="promise">
+      <li><b>사진은 이 기기 밖으로 나가지 않아요.</b> 서버가 없어요. 와이파이를 꺼도 돌아요.</li>
+      <li>가입·광고·추적 없음. 아무것도 저장하지 않아요.</li>
+    </ul>
+    <p id="engineStatus" class="engine" aria-live="polite">AI 엔진 확인 중…</p>
+  </section>
+
+  <section id="progress" class="card" hidden>
+    <h2>AI가 점검하는 중</h2>
+    <ol id="steps" class="steps">
+      <li data-step="whole">사진 속 글자 줄 찾기 <small>(글자가 있는 곳만 점검 · 안 가린 개인정보 찾기)</small></li>
+      <li data-step="trace">글자 자리에서 모자이크·검은 칠 찾기 <small>(흐림·형광펜·펜은 다음 화면에서 짚어 주세요)</small></li>
+      <li data-step="read">가린 곳을 AI가 읽어 보기 <small>(글자 인식, 필터 여러 개)</small></li>
+      <li data-step="reflect">비칠 수 있는 곳 찾기 <small>(눈·선글라스·꺼진 화면)</small></li>
+    </ol>
+    <p id="stepNow" class="now" aria-live="polite"></p>
+  </section>
+
+  <section id="result" class="card" hidden>
+    <p id="headline" class="headline"></p>
+    <div class="markbar">
+      <button id="markMode" type="button" class="btn mark" aria-pressed="false">가린 곳 짚기</button>
+      <p id="markHint" class="mark-hint">흐림·형광펜·펜으로 가린 곳은 '가린 곳 짚기'를 눌러 알려 주세요. AI가 그 자리가 읽히는지 봐요.</p>
+      <p id="markStatus" class="mark-status" aria-live="polite"></p>
+    </div>
+    <div class="stage">
+      <canvas id="view" aria-label="점검한 사진과 번호 붙은 칸"></canvas>
+      <p class="hint">짚기 중이 아닐 때 사진을 누르면 그 자리를 키워 볼 수 있어요(돋보기).</p>
+    </div>
+    <div id="lens" class="lens" hidden>
+      <div class="lens-head"><b>돋보기</b> <button id="lensClose" class="link" type="button">닫기</button></div>
+      <canvas id="lensView"></canvas>
+      <button id="lensRead" type="button" class="btn small">이 자리 AI로 읽어 보기</button>
+      <button id="lensCover" type="button" class="btn danger small">이 자리 완전히 덮기</button>
+      <p id="lensMsg" class="lens-msg" aria-live="polite"></p>
+    </div>
+    <ol id="findings" class="findings"></ol>
+    <div class="actions">
+      <button id="coverAll" type="button" class="btn danger">위험한 칸 모두 완전히 덮기</button>
+      <button id="recheck" type="button" class="btn">다시 점검</button>
+      <a id="save" class="btn primary" download="점검한_사진.jpg" hidden>고친 사진 저장</a>
+      <button id="again" type="button" class="btn ghost">다른 사진</button>
+    </div>
+    <p class="small-note">저장한 사진은 새로 그린 그림이라 위치 정보 같은 숨은 정보(EXIF)도 빠져요. 긴 변이 2600픽셀보다 크면 줄여서 저장돼요.</p>
+  </section>
+
+  <section class="card about">
+    <h2>알아 둘 것</h2>
+    <ul>
+      <li><b>"못 찾음"은 "안전"이 아니에요.</b> 이 점검은 글자 인식 AI가 읽을 수 있는지를 봐요. 글꼴을 아는 되살리기 도구는 더 많이 읽을 수 있어요. 가장 안전한 것은 단색으로 완전히 덮기예요.</li>
+      <li>읽은 내용은 일부만 가려서 보여 줘요(예: 010-****-**21). 화질을 AI로 키워 '복원'해 보여 주지 않아요.</li>
+      <li>남의 사진을 엿보는 데 쓰지 말고, <b>내가 올릴 사진</b>을 점검하는 데 써 주세요.</li>
+    </ul>
+    <details>
+      <summary>어떤 AI가 무슨 일을 하나요?</summary>
+      <ul>
+        <li>자동으로 찾는 가림은 모자이크·검은 칠뿐이에요. 흐림·형광펜·펜은 실제 사진의 무늬와 헷갈려서 자동으로 짐작하지 않고, 짚은 곳의 가림 종류만 가려내요(그림 계산).</li>
+        <li>가린 곳 읽기·사진 전체 읽기: 글자 인식 AI(Tesseract, 신경망 LSTM, 한국어·영어). 필터 여러 개로 읽고, 두 번 이상 같은 숫자가 나와야 '읽힘'이라고 해요.</li>
+        <li>찍은 곳(GPS): 사진 파일에 적힌 값(EXIF)을 읽어요. 위치 숫자는 화면에 보여 주지 않아요.</li>
+        <li>비칠 수 있는 곳: 얼굴 점 AI(MediaPipe Face Landmarker)로 눈·렌즈, 물체 찾기 AI(EfficientDet-Lite0)로 TV·노트북·휴대폰·차를 찾고, 그 칸을 키워 그 안에서 얼굴·글자를 다시 찾아요.</li>
+        <li>모든 AI는 이 브라우저 안에서 돌아요. 파일은 이 페이지와 같은 주소에서만 받아요.</li>
+      </ul>
+    </details>
+  </section>
+</main>
+<footer class="foot">공모전 출품작(세종사이버대 AI학과 「일상의 편리를 위한 AI서비스개발 공모전」). Claude(Claude Code)로 만들었어요.</footer>
+</body>
+</html>

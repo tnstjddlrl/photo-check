@@ -1,0 +1,70 @@
+[
+ {
+  "file": "invoice-highlight.png",
+  "title": "송장 사진: 형광펜 + 검은 칠",
+  "kind": "hl-trans",
+  "seed": 181,
+  "marks": [
+   {
+    "x": 171,
+    "y": 212,
+    "w": 354,
+    "h": 63
+   }
+  ]
+ },
+ {
+  "file": "chat-mosaic.png",
+  "title": "단톡 캡처: 모자이크",
+  "kind": "mosaic-8",
+  "seed": 6
+ },
+ {
+  "file": "payslip-blur.png",
+  "title": "급여 인증: 흐림",
+  "kind": "blur-mid",
+  "seed": 1384,
+  "marks": [
+   {
+    "x": 168,
+    "y": 132,
+    "w": 338,
+    "h": 72
+   }
+  ]
+ },
+ {
+  "file": "label-pen.png",
+  "title": "송장 사진: 펜으로 긋기",
+  "kind": "pen",
+  "seed": 39,
+  "marks": [
+   {
+    "x": 209,
+    "y": 183,
+    "w": 254,
+    "h": 41
+   }
+  ]
+ },
+ {
+  "file": "dark-opaque.png",
+  "title": "다크 모드: 검은 칠",
+  "kind": "opaque",
+  "seed": 41,
+  "marks": [
+   {
+    "x": 234,
+    "y": 240,
+    "w": 338,
+    "h": 72
+   }
+  ]
+ },
+ {
+  "file": "doc-mosaic16.png",
+  "title": "합격 안내: 굵은 모자이크",
+  "kind": "mosaic-16",
+  "seed": 185
+ }
+]
