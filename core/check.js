@@ -175,12 +175,25 @@ function findInTextRegions(img, boxes, lines) {
 async function wholeRead(img, ocr) {
   const { gray, scale } = wholeImageGray(img);
   let r = await ocr.recognize(gray, { mode: 'block' });
-  // 자동 쪽 나누기(psm 3)는 색 띠·말풍선이 있으면 글을 통째로 놓칠 때가 있다 → 확실한 글자 줄이 없으면 '흩어진 글자'(psm 11)로 한 번 더
-  if (!textLinesFrom(r.lines, scale, img.height).length) {
+  // 자동 쪽 나누기(psm 3)는 색 띠·말풍선이 있으면 글을 통째로 놓칠 때가 있다 → 확실한 글자 줄이 없으면 '흩어진 글자'(psm 11)로 한 번 더.
+  // 표 테두리가 있는 문서 사진도 쪽 나누기가 깨져 '성명: …' 같은 줄을 못 읽는다(사용자 성적증명서 사진, 2026-12-07; 지어낸 증명서 사진에서
+  // 자동 쪽 나누기 확신도 44~56·또렷한 낱말 0~13개, 흩어진 글자 82~89·50~52개). 그래서 확신도가 70 아래면 흩어진 글자로도 읽고
+  // 또렷한 낱말이 더 많은 쪽을 쓴다. 화면 캡처 예시 6장은 자동 쪽 나누기 확신도 75~93이라 그대로다.
+  const lines0 = textLinesFrom(r.lines, scale, img.height).length;
+  if (!lines0 || (r.confidence ?? 0) < 70) {
     const r2 = await ocr.recognize(gray, { mode: 'sparse' });
-    if (textLinesFrom(r2.lines, scale, img.height).length) r = r2;
+    const lines2 = textLinesFrom(r2.lines, scale, img.height).length;
+    if (lines2 && (!lines0 || clearWords(r2) > clearWords(r))) return { r: r2, scale, other: r };
+    return { r, scale, other: r2 };
   }
   return { r, scale };
+}
+
+// 또렷한 낱말 수: 확신도 70 이상이고 한글 2자·숫자 2자·영문 3자가 든 낱말
+function clearWords(r) {
+  let n = 0;
+  for (const L of r.lines || []) for (const w of L.words || []) if ((w.confidence ?? 0) >= 70 && /[가-힣]{2}|\d{2}|[A-Za-z]{3}/.test(w.text || '')) n++;
+  return n;
 }
 
 function exposedFindings({ r, scale }, coveredRects) {
@@ -196,6 +209,12 @@ function exposedFindings({ r, scale }, coveredRects) {
     for (const p of findPatterns(text)) {
       const ws = spans.filter((s) => s.start < p.end && p.start < s.end);
       if (!ws.length) continue;
+      // 세로로 선 '낱말'·위아래로 쌓인 낱말(글자 인식이 표의 세로 칸을 한 줄로 읽음)은 번호·이름 꼴로 보지 않는다. 번호·이름은 가로로 쓴다
+      // (지어낸 증명서 사진의 쪽 나누기 읽기: 38×566px 자리에서 송장번호 꼴, 2026-12-07)
+      const hs = ws.map((s) => s.bbox.y1 - s.bbox.y0).sort((a, b) => a - b);
+      const spanH = Math.max(...ws.map((s) => s.bbox.y1)) - Math.min(...ws.map((s) => s.bbox.y0));
+      const spanW = Math.max(...ws.map((s) => s.bbox.x1)) - Math.min(...ws.map((s) => s.bbox.x0));
+      if (spanH > spanW || spanH > 2 * hs[hs.length >> 1]) continue;
       const x0 = Math.min(...ws.map((s) => s.bbox.x0)) / scale, y0 = Math.min(...ws.map((s) => s.bbox.y0)) / scale;
       const x1 = Math.max(...ws.map((s) => s.bbox.x1)) / scale, y1 = Math.max(...ws.map((s) => s.bbox.y1)) / scale;
       const rect = { x: Math.round(x0), y: Math.round(y0), w: Math.round(x1 - x0), h: Math.round(y1 - y0) };
@@ -245,7 +264,15 @@ export async function checkPhoto(img, engines, { onStep = () => {}, skipWhole = 
     findings.push(coverFinding(t, read, ocrOk));
   }
   if (whole && !skipWhole) {
-    const ex = exposedFindings(whole, regions.map((t) => expandRect(t.rect, 4)));
+    const covered = regions.map((t) => expandRect(t.rect, 4));
+    const ex = exposedFindings(whole, covered);
+    // 두 번 읽었으면 다른 읽기에서만 찾은 값도 더한다(같은 자리는 한 번만). 한쪽만 쓰면 다른 쪽이 찾던 값을 놓쳤다
+    // (반실제 그림 comp-dev-clean-003: 흩어진 글자 읽기를 고르자 쪽 나누기 읽기가 찾던 계좌번호 2개가 빠짐, 2026-12-07)
+    if (whole.other) {
+      for (const f of exposedFindings({ r: whole.other, scale: whole.scale }, covered).findings) {
+        if (!ex.findings.some((g) => rectArea(intersect(g.rect, f.rect)) > 0.3 * Math.min(rectArea(g.rect), rectArea(f.rect)))) ex.findings.push(f);
+      }
+    }
     findings.push(...ex.findings);
   }
   await onStep('reflect', '비칠 수 있는 곳 찾는 중');
@@ -257,12 +284,18 @@ export async function checkPhoto(img, engines, { onStep = () => {}, skipWhole = 
       const faces = await engines.faceLandmarks.detect(zoom.img);
       f.facesInside = faces.length;
     }
-    if (ocrOk) {
+    // 물체 칸에서 비친 글자는 꺼진 화면에서만 센다: 켜진 화면 속 글자는 비친 것이 아니라 화면 내용이고(그 안의 개인정보는 '안 가린 정보'가 찾음),
+    // 차·유리잔 칸 안 글자는 번호판·간판이다. 사용자 실제 성적증명서 사진(2026-12-07)에서 종이 전체를 화면으로 본 칸이
+    // '비친 글자'(빨강, 덮을 칸)가 되어 [위험한 칸 모두 완전히 덮기]가 사진을 통째로 검게 칠했다. 눈동자·선글라스 칸은 전처럼 센다.
+    if (ocrOk && (z.type !== 'object' || z.dark)) {
       const r = await engines.ocr.recognize(wholeImageGray(zoom.img).gray, { mode: 'block' });
       const s = summarizeRead(r.text || '');
       f.charsInside = s.digits + s.letters;
     }
-    if (f.facesInside || f.charsInside >= 3) {
+    // 사진의 4분의 1보다 큰 칸은 빨강(모두 덮기 대상)으로 만들지 않는다(사진 대부분을 칠하는 것은 고치는 방법이 아님). 파랑 안내로만 남긴다.
+    const huge = z.rect.w * z.rect.h > 0.25 * img.width * img.height;
+    if (huge) f.detail = `${z.why} 사진의 큰 부분이라 [위험한 칸 모두 완전히 덮기]에는 넣지 않았어요. 키운 그림을 보고 판단하세요.`;
+    if (!huge && (f.facesInside || f.charsInside >= 3)) {
       f.level = 'reflectHit';
       f.detail = [f.facesInside ? `비친 사람 얼굴 ${f.facesInside}개` : '', f.charsInside >= 3 ? `비친 글자 ${f.charsInside}개` : ''].filter(Boolean).join(', ') + '가 보여요.';
     }

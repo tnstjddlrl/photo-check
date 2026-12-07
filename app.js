@@ -83,8 +83,15 @@ async function startWith(blob, sample = null) {
   const f = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
   const c = document.createElement('canvas');
   c.width = Math.round(bmp.width * f); c.height = Math.round(bmp.height * f);
-  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-  const id = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+  // 읽기 전용 그림판(willReadFrequently): 휴대폰에서 큰 사진을 그린 뒤 그래픽 메모리가 모자라면 픽셀이 모두 0(검정)으로 읽힐 수 있다
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(bmp, 0, 0, c.width, c.height);
+  bmp.close?.();
+  const id = g.getImageData(0, 0, c.width, c.height);
+  if (looksBlank(id)) {
+    $('engineStatus').textContent = '사진을 그리지 못했어요(휴대폰 메모리가 모자랐을 수 있어요). 화면 캡처로 찍거나 작은 사진으로 다시 골라 주세요.';
+    show('start'); return;
+  }
   work = { width: id.width, height: id.height, data: id.data };
   changed = false;
   // 예시 사진은 가린 곳을 미리 짚어 둔다(사진 좌표 → 줄인 그림 좌표)
@@ -93,6 +100,23 @@ async function startWith(blob, sample = null) {
   $('save').hidden = true;
   setMarking(false);
   await runCheck();
+}
+
+// 그림이 통째로 비었는가: 고르게 뽑은 픽셀이 모두 투명하거나 모두 같은 색(완전 검정 등)
+function looksBlank(id) {
+  // 가로·세로 64칸 격자로 고르게 본다(한 줄로 건너뛰며 보면 너비와 맞아떨어져 몇 세로줄만 볼 수 있음, 독립 검토 2026-12-07)
+  const d = id.data, W = id.width, H = id.height;
+  let transparent = 0, same = 0, tot = 0;
+  const r0 = d[0], g0 = d[1], b0 = d[2];
+  for (let gy = 0; gy < 64; gy++) {
+    const y = Math.min(H - 1, Math.floor(((gy + 0.5) * H) / 64));
+    for (let gx = 0; gx < 64; gx++) {
+      const p = (y * W + Math.min(W - 1, Math.floor(((gx + 0.5) * W) / 64))) * 4; tot++;
+      if (d[p + 3] === 0) transparent++;
+      if (d[p] === r0 && d[p + 1] === g0 && d[p + 2] === b0) same++;
+    }
+  }
+  return transparent === tot || (same === tot && r0 + g0 + b0 === 0);
 }
 
 async function runCheck() {

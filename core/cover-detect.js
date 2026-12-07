@@ -247,14 +247,18 @@ function mosaicRegions(ctx, rh, rv, { b, ph, pv }, bufs) {
   const cw = Math.ceil((w - gx0) / b), chh = Math.ceil((h - gy0) / b);
   const cell = new Uint8Array(cw * chh);
   const cellVal = new Float32Array(cw * chh);
+  // 칸 밝기는 가장자리 1~2px을 빼고 잰다: 검은 네모(글머리표 ■) 하나가 칸 몇 개에 걸치면 가장자리의 흐린 1px 때문에
+  // 칸마다 밝기가 달라 보여 '밝기 단계 3개'로 모자이크가 됐다(사용자 실제 화면 캡처, 2026-12-07). 진짜 모자이크 칸은 안쪽도 서로 다르다.
+  const inM = b >= 10 ? 2 : b >= 6 ? 1 : 0;
   for (let cy = 0; cy < chh; cy++) for (let cx = 0; cx < cw; cx++) {
     const x0 = gx0 + cx * b, y0 = gy0 + cy * b;
     if (x0 < 0 || y0 < 0 || x0 + b > w || y0 + b > h) continue;
-    let ok = 0, tot = 0, s = 0;
+    let ok = 0, tot = 0, s = 0, si = 0, ti = 0;
     for (let y = y0; y < y0 + b; y++) for (let x = x0; x < x0 + b; x++) {
       const i = y * w + x; tot++; if (mh[i] && mv[i]) ok++; s += ctx.L[i];
+      if (x - x0 >= inM && x0 + b - 1 - x >= inM && y - y0 >= inM && y0 + b - 1 - y >= inM) { si += ctx.L[i]; ti++; }
     }
-    if (ok >= 0.5 * tot) { cell[cy * cw + cx] = 1; cellVal[cy * cw + cx] = s / tot; }
+    if (ok >= 0.5 * tot) { cell[cy * cw + cx] = 1; cellVal[cy * cw + cx] = ti ? si / ti : s / tot; }
   }
   // 이웃 칸 묶기(빈 칸 하나는 건너뜀: 모자이크 안의 바탕색 칸)
   const seen = new Uint8Array(cw * chh), out = [];
@@ -436,7 +440,7 @@ function classifyComponents(ctx, { label, comps }) {
     //    안에 모자이크 칸 경계선이 있으면 단색 칠이 아니라 굵은 모자이크(칸이 글자 줄보다 큰 것) → 단색 칠이라고 하지 않는다
     //    안에 희미하게 비친 글자가 있으면(불투명도 90%쯤 형광펜) 단색 칠이 아니다. 시험 그림 14벌: 진짜 단색 칠 326건은 0.4% 이하, 형광펜 4건은 11~14%
     if (solidity >= 0.8 && holeFrac <= 0.05 && Math.min(r.w, r.h) >= 12 && g.area >= 400 && diff >= 40 && cdiff(surround, ctx.inkColor) >= 40 && cellEdges(ctx.d, ctx.w, r) === 0 && !mosaicNeighbor(ctx, r, g.color) && faintOk(ctx, r, g.color)) {
-      out.push({ kind: 'opaque', rect: r, score: 1, info });
+      if (!looksLikeBullet(ctx, r, surround)) out.push({ kind: 'opaque', rect: r, score: 1, info });
       return;
     }
     const bgInHoles = holes ? holeBg / holes : 0;
@@ -528,6 +532,26 @@ function farMean(far, frac) {
   const s = [0, 0, 0];
   for (let i = 0; i < m; i++) for (let c = 0; c < 3; c++) s[c] += far[idx[i] * 4 + 1 + c] / m;
   return s;
+}
+
+// 글머리표(■·▪)인가: 거의 정사각형이고, 오른쪽 바로 옆에서 글자가 시작되고, 왼쪽은 비어 있다(줄 맨 앞).
+// 진짜 칠은 값(번호·이름)을 덮어 가로로 길거나, 한 글자만 덮었으면 양옆에 글자가 있다.
+// 자동 찾기에서만 뺀다. 사용자가 짚은 곳은 그대로 판정한다(mark.js).
+function looksLikeBullet(ctx, r, surround) {
+  const s = Math.max(r.w, r.h), m = Math.min(r.w, r.h);
+  if (s > 1.3 * m || s > 90) return false;
+  const inkFrac = (x0, x1) => {
+    let ink = 0, tot = 0;
+    for (let y = r.y + Math.floor(r.h * 0.15); y < r.y + Math.ceil(r.h * 0.85); y++) for (let x = x0; x < x1; x++) {
+      if (x < 0 || x >= ctx.w || y < 0 || y >= ctx.h) continue;
+      tot++;
+      if (cdiff(pixel(ctx, x, y), surround) >= 60) ink++;
+    }
+    return tot > 20 ? ink / tot : -1;
+  };
+  const right = inkFrac(r.x + r.w + 2, r.x + r.w + 2 + Math.round(1.5 * s));
+  const left = inkFrac(r.x - 2 - Math.round(1.5 * s), r.x - 2);
+  return right >= 0.04 && left < 0.01; // left가 -1이면 사진 가장자리(빈 곳)
 }
 
 function cutsTextLine(ctx, r, surround) {

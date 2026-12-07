@@ -70,7 +70,7 @@ export function objectZones(objs, img) {
       dark = meanLum(img, clampRect(inner, img.width, img.height)) < 60;
       why = dark ? '꺼진 화면은 거울처럼 찍는 사람을 비춰요.' : '켜진 화면이라도 겉유리에 비칠 수 있어요.';
     }
-    out.push({ type: 'object', object: o.label, rect, label: dark ? `꺼진 ${def.label}` : def.label, why, priority: dark ? 3 : 1, score: o.score, screen: !!def.screen });
+    out.push({ type: 'object', object: o.label, rect, label: dark ? `꺼진 ${def.label}` : def.label, why, priority: dark ? 3 : 1, score: o.score, screen: !!def.screen, dark });
   }
   // 화면이 아닌 물건(차·버스·유리잔·시계 등)은 종류마다 가장 큰 것 하나만 안내한다. 차·버스는 사진의 2% 이상일 때만
   // (멀리 지나가는 차는 비친 것이 안 보임). 작은 시계·유리잔은 크기를 따지지 않는다.
