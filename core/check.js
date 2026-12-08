@@ -173,7 +173,10 @@ function findInTextRegions(img, boxes, lines) {
 }
 
 // 사진 전체 글자 인식 → 가리지 않은 개인정보 꼴
-async function wholeRead(img, ocr) {
+// both: 확신도와 상관없이 두 방식으로 다 읽고 합친다. 화면 캡처에 쓴다: 말풍선·색 띠 때문에 쪽 나누기 읽기가 한 줄만 깨지는 일이 있는데,
+// 그 줄이 개인정보 줄이어도 전체 확신도는 높게 나온다. 배포 주소 브라우저 확인(#57, 2026-12-08): 지어낸 채팅 캡처를 메신저처럼 줄인 JPG에서
+// 쪽 나누기 읽기가 확신도 77로 계좌 줄의 '3333'을 '='로 읽어 계좌번호를 놓쳤고, 흩어진 글자 읽기는 번호·은행·예금주를 다 읽었다.
+async function wholeRead(img, ocr, { both = false } = {}) {
   const { gray, scale } = wholeImageGray(img);
   let r = await ocr.recognize(gray, { mode: 'block' });
   // 자동 쪽 나누기(psm 3)는 색 띠·말풍선이 있으면 글을 통째로 놓칠 때가 있다 → 확실한 글자 줄이 없으면 '흩어진 글자'(psm 11)로 한 번 더.
@@ -181,10 +184,12 @@ async function wholeRead(img, ocr) {
   // 자동 쪽 나누기 확신도 44~56·또렷한 낱말 0~13개, 흩어진 글자 82~89·50~52개). 그래서 확신도가 70 아래면 흩어진 글자로도 읽고
   // 또렷한 낱말이 더 많은 쪽을 쓴다. 화면 캡처 예시 6장은 자동 쪽 나누기 확신도 75~93이라 그대로다.
   const lines0 = textLinesFrom(r.lines, scale, img.height).length;
-  if (!lines0 || (r.confidence ?? 0) < 70) {
+  const weak = !lines0 || (r.confidence ?? 0) < 70;
+  if (weak || both) {
     const r2 = await ocr.recognize(gray, { mode: 'sparse' });
     const lines2 = textLinesFrom(r2.lines, scale, img.height).length;
-    if (lines2 && (!lines0 || clearWords(r2) > clearWords(r))) return { r: r2, scale, other: r };
+    // 쪽 나누기 읽기가 괜찮은데 화면 캡처라서 더 읽은 것이면 글자 줄(가림 찾기 기준)은 그대로 두고, 흩어진 글자 읽기는 '안 가린 정보'를 더 찾는 데만 쓴다
+    if (weak && lines2 && (!lines0 || clearWords(r2) > clearWords(r))) return { r: r2, scale, other: r };
     return { r, scale, other: r2 };
   }
   return { r, scale };
@@ -247,7 +252,7 @@ export async function checkPhoto(img, engines, { onStep = () => {}, skipWhole = 
   let whole = null, traces, regions, dropped = [];
   if (ocrOk) {
     await onStep('whole', '사진 속 글자 줄 찾는 중');
-    whole = await wholeRead(img, engines.ocr);
+    whole = await wholeRead(img, engines.ocr, { both: source.capture });
     const lines = textLinesFrom(whole.r.lines, whole.scale, img.height);
     await onStep('trace', '글자 자리에서 가린 흔적 찾는 중');
     traces = anchor ? findInTextRegions(img, textRegions(lines, img.width, img.height), lines) : findCoverTraces(img);

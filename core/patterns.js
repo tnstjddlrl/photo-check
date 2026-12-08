@@ -161,7 +161,8 @@ const RULES = [
     // 주소를 놓쳤다(브라우저는 붙여 읽어 찾음, 2026-12-07). 띄어 읽은 문장('지 구 를 돌 아 오 는 길 3', '친 구 집 으 로 3시', '연 구 소 앞 길 5')은
     // 길 이름이 조사로 시작하거나 '으'·'앞'·'뒤'로 끝나면 뺀다. 가린 칸 읽기에는 쓰지 않는다(잡글자가 한 글자씩 띄어 읽히기 쉬움).
     type: 'address', label: '주소 꼴', exposedOnly: true,
-    re: /(?:[가-힣] ){1,7}(?:구|군) ((?:[가-힣] ){1,9})(?:로|길) ?\d{1,4}(?:-\d{1,4})?(?!\d)/g,
+    // 첫 글자도 홀로 선 글자여야 한다(앞 낱말 '주소'의 '소'부터 잡아 이름표까지 주소 칸에 넣지 않게, 2026-12-08)
+    re: /(?<![가-힣])(?:[가-힣] ){1,7}(?:구|군) ((?:[가-힣] ){1,9})(?:로|길) ?\d{1,4}(?:-\d{1,4})?(?!\d)/g,
     check: (m) => (/^[을를은는이가에와과도의랑]/.test(m[1]) || /(?:으|앞|뒤|옆|안|밖) $/.test(m[1]) ? 0 : 0.8),
   },
   // 이름표가 붙은 값: 성명·생년월일·학번·고객번호처럼 앞에 이름표가 있을 때만 본다(이름 자체는 꼴로 알 수 없음).
@@ -249,7 +250,25 @@ export function findPatterns(rawText, { labeled = true, context = null } = {}) {
   hits.sort((a, b) => b.confidence - a.confidence || (b.end - b.start) - (a.end - a.start));
   const out = [];
   for (const h of hits) if (!out.some((o) => h.start < o.end && o.start < h.end)) out.push(h);
-  return out.sort((a, b) => a.start - b.start);
+  out.sort((a, b) => a.start - b.start);
+  return joinAddress(out, text);
+}
+
+// 한 주소를 두 조각으로 세지 않는다: 도로명 주소 바로 뒤 '101동 1001호'처럼 주소 꼴끼리 빈칸·쉼표만 사이에 두고 붙어 있으면 하나로 합친다.
+// 배포 주소 브라우저 확인(#57, 2026-12-08)에서 예시 4번 '주소 예 시 시 가 상 구 샘 플 로 12, 101 동 1001 호'를 주소 2개로 세어
+// '안 가린 개인정보가 3개 보여요'라고 했다(그림에는 주소 1개 + 전화번호 1개).
+function joinAddress(hits, text) {
+  const out = [];
+  for (const h of hits) {
+    const p = out[out.length - 1];
+    if (p && p.type === 'address' && h.type === 'address' && h.start >= p.end && /^[\s,.()]{0,3}$/.test(text.slice(p.end, h.start))) {
+      p.end = h.end;
+      p.value = text.slice(p.start, p.end).trim();
+      p.digits = digitsOf(p.value).length;
+      p.confidence = Math.max(p.confidence, h.confidence);
+    } else out.push({ ...h });
+  }
+  return out;
 }
 
 // 화면용: 값 전체를 다시 크게 보여 주지 않는다. 숫자는 앞 3자리(휴대폰 010 등 흔한 앞자리)와 끝 2자리만 남긴다.
