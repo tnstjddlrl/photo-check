@@ -41,6 +41,41 @@ function notName(raw) {
 }
 const BANK = /(은행|뱅크|농협|신협|새마을|우체국|카카오|토스|국민|신한|우리|하나|기업|수협|씨티|SC제일|부산|대구|경남|광주|전북|제주|케이)/;
 const INVOICE_KW = /(송장|운송장|등기|택배|배송|tracking)/i;
+const ACCOUNT_KW = /계좌|입금|예금주|송금/;
+// ctx: 사진 전체 읽기에서 한 줄씩 찾을 때 앞뒤 줄 글자({ before, after }). 글자 인식이 '…1234567 예시뱅'과 '뱅크 홍길동'처럼
+// 은행 이름을 다른 줄로 떼어 읽기도 해서(지어낸 채팅 캡처, 2026-12-07) 은행 낱말만은 이웃 줄까지 본다. 번호 꼴 자체는 그 줄에서만 찾는다.
+function nearBank(text, start, end, ctx = null, before = 14, after = 12) {
+  const b = ((ctx?.before ? ctx.before + '\n' : '') + text.slice(0, start)).slice(-before).replace(/\s/g, '');
+  const a = (text.slice(end) + (ctx?.after ? '\n' + ctx.after : '')).slice(0, after).replace(/\s/g, '');
+  return { before: BANK.test(b) || ACCOUNT_KW.test(b), after: BANK.test(a) || ACCOUNT_KW.test(a) };
+}
+// 계좌번호 앞뒤 '은행 이름 + 예금주'에서 예금주로 볼 이름: 흔한 성씨로 시작하는 2~4글자이고, 이체 안내 말이나 흔한 낱말이 아님
+// (독립 검토 2026-12-07: '지금 보냈어', '모임통장', '정말 고마워', '우체국 소포'를 이름으로 봄 → 이름 뒤에 다른 낱말이 이어지면 빼고, 아래 말로 시작하면 뺌)
+const SURNAME = '김이박최정강조윤장임한오서신권황안송류유전홍고문양손배백허남심노하곽성차주우구민진나지엄채원천방공현함변염여추도소석선설마길연위표명기반왕금옥육인맹제모탁국어은편용예경봉사부';
+const HOLDER_STOP = /^(?:이체|이에요|이예요|이고|이며|이랑|입니다|예요|예금|주세요|부탁|송금|입금|계좌|번호|으로|로|님|정도|정확|확인|보내|보낼|보냈|드릴|드려|문의|연락|전화|하나|우리|국민|신한|기업|농협|카카오|토스|케이|앞|명의|본인|사장|대표|고객|지금|오늘|내일|어제|이거|이것|그거|저거|나중|정말|모임|통장|주택|청약|마감|고마|감사|안녕|소포|택배|엄마|아빠|언니|오빠|누나|동생|여기|거기|저기|이번|다음|지난|잔액|원금|자동|대출|적금|카톡|알림|완료|결제|환불|주문)/;
+const HOLDER_STOP_WORD = /^(?:정기|정기예금|정기적금|이자|최근|신규|문자|공유|조회|전송|성공|실패|금액|출금)$/;
+// 빈칸으로 띄우거나 붙여 쓴 계좌번호에 쓰는 은행 말(엄격). 이 꼴은 날짜·시각·전화·승인번호와 구별이 안 되어 은행이 분명할 때만 본다.
+// '은행·뱅크·금고'가 붙은 이름과 '계좌'·'입금'은 앞뒤 가까이에 있으면 되고, 짧은 은행 이름('국민', '우리', '하나' …)은 흔한 말이기도 해서
+// 번호에 바로 붙어 있고 뒤에 다른 글자가 이어지지 않을 때만 본다('신한 110…', '… 카카오'는 은행, '우리 집 02 …', '국민연금 …', '… 하나요'는 아님).
+const BANK_STRONG = /은행|뱅크|카뱅|농협|신협|수협|새마을금고|우체국|계좌|입금|예금주|송금|kakao ?bank|toss ?bank/i;
+const BANK_SHORT = '(?:(?:KB|NH|IBK|SC|kb|nh|ibk)\\s?)?(?:국민|신한|우리|하나|기업|농협|카카오|토스|케이|씨티|제일|부산|대구|경남|광주|전북|제주|수협|신협|새마을)';
+const SHORT_BEFORE = new RegExp(`(?:^|[^가-힣])${BANK_SHORT}[\\s:：]*$`);
+const SHORT_AFTER = new RegExp(`^\\s*${BANK_SHORT}(?![가-힣])`);
+function bankStrict(text, start, end, ctx = null) {
+  const pre = ((ctx?.before ? ctx.before + '\n' : '') + text.slice(0, start)).slice(-30);
+  const post = (text.slice(end) + (ctx?.after ? '\n' + ctx.after : '')).slice(0, 30);
+  return BANK_STRONG.test(pre.slice(-14).replace(/\s/g, '')) || BANK_STRONG.test(post.slice(0, 12).replace(/\s/g, '')) || SHORT_BEFORE.test(pre) || SHORT_AFTER.test(post);
+}
+// 예금주 이름 규칙의 조각: 은행 이름(글자 인식이 띄어 읽어도 됨), 계좌번호, 이름(붙여 쓴 2~4글자 또는 한 글자씩 띄어 읽은 것, 뒤에 다른 낱말이 이어지지 않음)
+const H_BANK = '(?:은\\s?행|뱅\\s?크|카\\s?뱅|농\\s?협|신\\s?협|수\\s?협|우\\s?체\\s?국|금\\s?고|국\\s?민|신\\s?한|우\\s?리|하\\s?나|기\\s?업|카\\s?카\\s?오|토\\s?스|씨\\s?티|제\\s?일)';
+const H_NUM = '((?:\\d{2,9}(?:[ -]\\d{1,9}){1,4}|\\d{10,14}))(?![\\d-])';
+const H_NAME = '[(（]?\\s?([가-힣]{2,4}?|[가-힣](?: [가-힣]){1,3})(?=\\s*(?:$|[^가-힣\\s]|입니다|이에요|예요|이요|님|씨))';
+function holderCheck(m) {
+  const n = digitsOf(m[1]).length;
+  const v = m[2].replace(/\s/g, '');
+  if (n < 10 || n > 14 || !SURNAME.includes(v[0]) || HOLDER_STOP.test(v) || HOLDER_STOP_WORD.test(v) || notName(v)) return 0;
+  return 0.8;
+}
 
 // 각 규칙: type, re(전역), check(match) → 통과하면 신뢰도(0~1), 아니면 0
 const RULES = [
@@ -71,20 +106,43 @@ const RULES = [
   {
     type: 'account', label: '계좌번호 꼴',
     re: /(?<!\d)(\d{2,6})-(\d{2,6})-(\d{2,7})(?:-(\d{1,3}))?(?!\d)/g,
-    check: (m, text) => {
+    check: (m, text, ctx) => {
       const n = digitsOf(m[0]).length;
       if (n < 10 || n > 14) return 0;
       const before = text.slice(Math.max(0, m.index - 14), m.index);
       if (INVOICE_KW.test(before)) return 0; // 송장 규칙이 맡음
-      return BANK.test(before) || /계좌|입금/.test(before) ? 0.95 : 0.6;
+      const k = nearBank(text, m.index, m.index + m[0].length, ctx);
+      return k.before || k.after ? 0.95 : 0.6;
+    },
+  },
+  {
+    // 빈칸으로 띄우거나 붙여 쓴 계좌번호('3333 00 1234567', '1002000123456', '3333-051234567'). 이 꼴은 다른 숫자와 구별이 안 되어
+    // 은행이 분명할 때만 본다(bankStrict). 사용자 화면 캡처(채팅 앱, 2026-12-07)의 '3333 05 …카카오뱅크 …'(은행 이름이 번호 뒤에 붙음)를 못 찾아서 더함.
+    // 숫자 묶음이 길게 이어지면('… 1234567 50000원') 같은 자리에서 묶음을 하나씩 줄여 10~14자리를 찾고, 없으면 다음 묶음부터 다시 본다('1:46 3333 …').
+    // 날짜('2026 12 07 14')와 지역 전화번호('02 1234 5678')는 뺀다.
+    type: 'account', label: '계좌번호 꼴', retry: true,
+    re: /(?<![\d-])\d{2,14}(?:[ -]\d{1,9}){0,4}(?![\d-])/g,
+    pick: (m, text, ctx) => {
+      const g = [...m[0].matchAll(/\d+/g)];
+      for (let k = g.length; k >= 1; k--) {
+        const sub = m[0].slice(0, g[k - 1].index + g[k - 1][0].length);
+        const n = digitsOf(sub).length;
+        if (n < 10 || n > 14) continue;
+        if (k > 1 && (g[0][0].length > 9 || g.slice(0, k - 1).some((x) => x[0].length < 2) || (k < 3 && g[k - 1][0].length < 2))) continue;
+        if (/^(?:19|20)\d{2}[ -](?:0?[1-9]|1[0-2])(?:[ -]|$)/.test(sub)) return null;
+        if (/^0(?:2|[3-6]\d|70)[ -]\d{3,4}[ -]\d{4}$/.test(sub)) return null;
+        if (bankStrict(text, m.index, m.index + sub.length, ctx)) return { start: m.index, end: m.index + sub.length, conf: 0.9 };
+      }
+      return null;
     },
   },
   {
     type: 'invoice', label: '송장번호 꼴',
     re: /(?<!\d)(\d{4})[ -]?(\d{4})[ -]?(\d{4,5})(?!\d)/g,
-    check: (m, text) => {
+    check: (m, text, ctx) => {
       const before = text.slice(Math.max(0, m.index - 14), m.index);
-      if (BANK.test(before) || /계좌|입금/.test(before)) return 0;
+      const k = nearBank(text, m.index, m.index + m[0].length, ctx);
+      if (!INVOICE_KW.test(before) && (k.before || k.after)) return 0.5; // 계좌 규칙(0.9 이상)이 잡으면 그쪽이 이김
       return INVOICE_KW.test(before) ? 0.95 : 0.55;
     },
   },
@@ -98,6 +156,14 @@ const RULES = [
     re: /([가-힣]{1,6}(?:시|도))?\s?[가-힣0-9]{1,8}(?:구|군)\s?[가-힣0-9]{1,10}(?:로|길)\s?\d{1,4}(?:-\d{1,4})?|[가-힣0-9]{1,8}(?:동|읍|면|리)\s?\d{1,4}(?:-\d{1,4})?(?:번지)?|\d{1,4}\s?동\s?\d{1,4}\s?호/g,
     check: (m) => (/\d/.test(m[0]) ? 0.8 : 0),
   },
+  {
+    // 글자 인식이 한 글자씩 띄어 읽은 '…구 …로/길 12'('예 시 시 가 상 구 샘 플 로 12'). 명령줄 Tesseract가 예시 4번 송장에서 이렇게 읽어
+    // 주소를 놓쳤다(브라우저는 붙여 읽어 찾음, 2026-12-07). 띄어 읽은 문장('지 구 를 돌 아 오 는 길 3', '친 구 집 으 로 3시', '연 구 소 앞 길 5')은
+    // 길 이름이 조사로 시작하거나 '으'·'앞'·'뒤'로 끝나면 뺀다. 가린 칸 읽기에는 쓰지 않는다(잡글자가 한 글자씩 띄어 읽히기 쉬움).
+    type: 'address', label: '주소 꼴', exposedOnly: true,
+    re: /(?:[가-힣] ){1,7}(?:구|군) ((?:[가-힣] ){1,9})(?:로|길) ?\d{1,4}(?:-\d{1,4})?(?!\d)/g,
+    check: (m) => (/^[을를은는이가에와과도의랑]/.test(m[1]) || /(?:으|앞|뒤|옆|안|밖) $/.test(m[1]) ? 0 : 0.8),
+  },
   // 이름표가 붙은 값: 성명·생년월일·학번·고객번호처럼 앞에 이름표가 있을 때만 본다(이름 자체는 꼴로 알 수 없음).
   // 이름표와 값 사이에 ':'(글자 인식이 ';'로 읽기도 함)이나 빈칸이 있어야 한다('성명서를'처럼 붙은 말은 아님). 이미 일부 가린 값(권*성)은 보지 않는다.
   // value: 값만 가리키는 묶음 번호(화면 상자를 값에만 그림). 사용자 실제 성적증명서 사진에서 못 찾음(2026-12-07) → 더함.
@@ -105,6 +171,20 @@ const RULES = [
     type: 'name', label: '이름 꼴', value: 2,
     re: /(?<![가-힣])(성\s?명|이\s?름|성\s?함|고\s?객\s?명|예\s?금\s?주|수\s?취\s?인|받는\s?(?:분|사람|이)|보내는\s?(?:분|사람|이)|신\s?청\s?인|보\s?호\s?자|환\s?자\s?명|학\s?생\s?명)(?:\s*[(（]?\s*(?:한\s?글|한\s?자)\s*[)）]?)?(?:\s*[:：;]\s*|\s+)([가-힣](?:\s?[가-힣]){1,3})(?![가-힣*○●])/dg,
     check: (m) => (notName(m[2]) ? 0 : 0.8),
+  },
+  {
+    // 계좌번호 바로 뒤 '은행 이름 + 예금주'('3333 00 1234567카카오뱅크 홍길동', '110123456789 신한 홍길동', '… KB국민은행 (홍길동)').
+    // 이름표가 없으므로 흔한 성씨로 시작하고, 이체 안내 말이나 흔한 낱말이 아니고, 뒤에 다른 낱말이 이어지지 않을 때만 본다.
+    // 앞 줄을 이어 붙여 찾는다(글자 인식이 '…1234567' / '예시뱅크 홍길동'처럼 줄을 나눠 읽어도). 자리 수가 넘치면('1:46 3333 …') 다음 묶음부터 다시 본다.
+    type: 'name', label: '예금주 이름 꼴', value: 2, retry: true, joinBefore: true,
+    re: new RegExp(`(?<![\\d-])${H_NUM}\\s?(?:[A-Za-z]{1,3}\\s?)?(?:[가-힣]\\s?){0,4}${H_BANK}\\s?${H_NAME}`, 'dg'),
+    check: holderCheck,
+  },
+  {
+    // 은행 이름 → 계좌번호 → 예금주('카카오뱅크 3333 05 1234567 홍길동', '국민 123456-01-123456 김예시')
+    type: 'name', label: '예금주 이름 꼴', value: 2, retry: true, joinBefore: true,
+    re: new RegExp(`${H_BANK}\\s?[:：]?\\s?${H_NUM}\\s?${H_NAME}`, 'dg'),
+    check: holderCheck,
   },
   {
     type: 'birth', label: '생년월일 꼴', value: 2,
@@ -134,18 +214,33 @@ export function luhn(num) {
 }
 
 // 텍스트에서 개인정보 꼴 찾기. 겹치면 신뢰도 높은 것 하나만.
-export function findPatterns(rawText, { labeled = true } = {}) {
+export function findPatterns(rawText, { labeled = true, context = null } = {}) {
   const text = normalizeOcrText(rawText);
+  const ctx = context ? { before: normalizeOcrText(context.before || ''), after: normalizeOcrText(context.after || '') } : null;
   const hits = [];
   for (const rule of RULES) {
-    if (!labeled && LABELED.has(rule.type)) continue;
+    if (!labeled && (LABELED.has(rule.type) || rule.exposedOnly)) continue;
+    // joinBefore: 앞 줄을 이어 붙여 찾고, 이 줄 안에 든 값만 남긴다
+    const pre = rule.joinBefore && ctx?.before ? ctx.before + '\n' : '';
+    const T = pre + text;
     rule.re.lastIndex = 0;
     let m;
-    while ((m = rule.re.exec(text))) {
-      const conf = rule.check(m, text);
-      const [st, en] = rule.value ? m.indices[rule.value] : [m.index, m.index + m[0].length];
-      const val = text.slice(st, en);
-      if (conf > 0) hits.push({ type: rule.type, label: rule.labelOf ? rule.labelOf(m) : rule.label, start: st, end: en, value: val.trim(), digits: digitsOf(val).length, confidence: conf });
+    while ((m = rule.re.exec(T))) {
+      let conf, st, en;
+      if (rule.pick) {
+        const p = rule.pick(m, T, ctx);
+        conf = p ? p.conf : 0;
+        [st, en] = p ? [p.start, p.end] : [m.index, m.index + m[0].length];
+      } else {
+        conf = rule.check(m, T, ctx);
+        [st, en] = rule.value ? m.indices[rule.value] : [m.index, m.index + m[0].length];
+      }
+      const val = T.slice(st, en);
+      if (conf > 0) {
+        if (st >= pre.length) hits.push({ type: rule.type, label: rule.labelOf ? rule.labelOf(m) : rule.label, start: st - pre.length, end: en - pre.length, value: val.trim(), digits: digitsOf(val).length, confidence: conf });
+      }
+      // 자리 수가 넘쳐 버렸으면 다음 묶음부터 다시 찾는다('1:46 3333 05 …')
+      else if (rule.retry) rule.re.lastIndex = m.index + 1;
       // 이름표가 붙은 값을 버렸으면 값 자리부터 다시 찾는다('신청인 성명: 홍길동'에서 '성명'을 버린 뒤 '성명: 홍길동'을 찾게)
       else if (rule.value) rule.re.lastIndex = st;
       if (m[0].length === 0) rule.re.lastIndex++;
@@ -166,7 +261,7 @@ export function maskValue(hit) {
       const [u, d] = v.split('@');
       return u.slice(0, 1) + '*'.repeat(Math.max(2, u.length - 1)) + '@' + d.replace(/^[^.]+/, (s) => s[0] + '*'.repeat(Math.max(1, s.length - 1)));
     }
-    case 'address': return v.replace(/\d/g, '*').replace(/([가-힣]{2,})(로|길)/, (s, a, b) => a[0] + '*'.repeat(a.length - 1) + b);
+    case 'address': return (/^(?:[가-힣] )+/.test(v) ? v.replace(/([가-힣]) (?=[가-힣])/g, '$1') : v).replace(/\d/g, '*').replace(/([가-힣]{2,})(로|길)/, (s, a, b) => a[0] + '*'.repeat(a.length - 1) + b);
     case 'plate': return v.replace(/\d(?=\d{2})/g, '*');
     case 'name': return v.replace(/\s/g, '').replace(/^(.)(.*)$/, (s, a, b) => a + '*'.repeat(b.length));
     case 'birth': return v.replace(/\d/g, '*');

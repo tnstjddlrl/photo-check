@@ -2,6 +2,7 @@
 // 흐름: 사진 고르기 → 자동 점검(안 가린 개인정보·모자이크·검은 칠·비칠 수 있는 곳·파일 속 위치) → '가린 곳 짚기'로 사용자가 가린 자리를 알려 주면 AI가 읽어 봄
 import { checkPhoto, checkMarks, coverRegions, readSpot, summarize, orderFindings, metaFindings, mergeMarkFinding, LEVEL } from './core/check.js';
 import { readExif } from './core/exif.js';
+import { judgeSource } from './core/source.js';
 import { magnifier } from './core/reflect.js';
 import { loadBrowserEngines, nullEngines } from './engines/engines.js';
 
@@ -14,6 +15,7 @@ let changed = false;
 let lensRect = null;
 let enginesReady = null; // 엔진을 다 올릴 때까지 기다리는 약속
 let exif = null;        // 고른 파일의 숨은 정보(위치 등)
+let source = null;      // 화면 캡처인가(처음 고른 그림으로 한 번 정함, source.js)
 let marks = [];         // 사용자가 짚은 곳(그림 좌표)
 let marking = false;    // '가린 곳 짚기' 중인가
 let drag = null;        // 끌고 있는 네모
@@ -93,6 +95,7 @@ async function startWith(blob, sample = null) {
     show('start'); return;
   }
   work = { width: id.width, height: id.height, data: id.data };
+  source = judgeSource(work, { name: blob.name || sample?.file || '', format: exif?.format || '', camera: !!exif?.camera });
   changed = false;
   // 예시 사진은 가린 곳을 미리 짚어 둔다(사진 좌표 → 줄인 그림 좌표)
   marks = (sample?.marks || []).map((r) => ({ x: Math.round(r.x * f), y: Math.round(r.y * f), w: Math.round(r.w * f), h: Math.round(r.h * f) }));
@@ -138,7 +141,7 @@ async function runCheck() {
   };
   // 단계마다 화면이 바뀔 틈을 준다
   const tick = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
-  result = await checkPhoto(work, engines, { onStep: (s, m) => { mark(s, m); return tick(); } });
+  result = await checkPhoto(work, engines, { onStep: (s, m) => { mark(s, m); return tick(); }, capture: source?.capture });
   if (marks.length) {
     $('stepNow').textContent = `짚은 곳 ${marks.length}군데를 AI가 읽어 보는 중`;
     await tick();

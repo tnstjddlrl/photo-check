@@ -1,11 +1,11 @@
-// 사진 파일 속 숨은 정보(EXIF) 읽기: 찍은 곳(GPS)·찍은 때·기기. JPEG만 본다(PNG·HEIC 등은 { format } 만).
+// 사진 파일 속 숨은 정보(EXIF) 읽기: 찍은 곳(GPS)·찍은 때·기기·카메라 노출 정보가 있는지. JPEG만 본다(PNG·HEIC 등은 { format } 만).
 // 그림 계산이 아니라 파일에 적힌 값을 그대로 읽으므로 '있다/없다'는 틀리지 않는다.
 // 위치 값은 화면에 숫자로 보여 주지 않는다(있다는 것만 알림). 네트워크를 쓰지 않는다.
 const SIZE = [0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8];
 
 export function readExif(buf) {
   const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
-  const out = { format: sniff(u8), gps: false, time: null, device: null };
+  const out = { format: sniff(u8), gps: false, time: null, device: null, camera: false };
   if (out.format !== 'jpeg') return out;
   try {
     const tiff = findTiff(u8);
@@ -38,6 +38,8 @@ export function readExif(buf) {
     out.device = (make && model && !model.toLowerCase().includes(make.toLowerCase()) ? `${make} ${model}` : model || make) || null;
     const ex = i0.has(0x8769) ? ifd(long(i0.get(0x8769))) : new Map();
     out.time = ascii(ex.get(0x9003)) || ascii(i0.get(0x0132)) || null;
+    // 카메라로 찍은 사진: 노출 시간·조리개·ISO·초점 거리 중 2개 이상(화면 캡처에는 없음, source.js)
+    out.camera = [0x829a, 0x829d, 0x8827, 0x920a].filter((t) => ex.has(t)).length >= 2;
     if (i0.has(0x8825)) {
       const gp = ifd(long(i0.get(0x8825)));
       const lat = rats(gp.get(0x0002)), lon = rats(gp.get(0x0004));

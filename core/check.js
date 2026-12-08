@@ -9,6 +9,7 @@ import { findCoverTraces, dropOpaqueNearMosaic, KIND_LABEL } from './cover-detec
 import { ocrVariants, wholeImageGray } from './enhance.js';
 import { findPatterns, summarizeRead, maskValue, normalizeOcrText, EXPECTED_DIGITS } from './patterns.js';
 import { findReflectionZones, zoomZone } from './reflect.js';
+import { judgeSource } from './source.js';
 import { textLinesFrom, anchorTraces, textRegions } from './text-anchor.js';
 import { snapMark } from './mark.js';
 import { cloneImage, fillRect, expandRect, intersect, rectArea, crop, iou } from './image.js';
@@ -198,7 +199,9 @@ function clearWords(r) {
 
 function exposedFindings({ r, scale }, coveredRects) {
   const out = [];
-  for (const line of r.lines || []) {
+  const lines = r.lines || [];
+  const lineText = (L) => (L?.words || []).map((w) => w.text).join(' ');
+  lines.forEach((line, li) => {
     // 줄 글자와 단어 위치 잇기
     let text = '', spans = [];
     for (const w of line.words || []) {
@@ -206,7 +209,8 @@ function exposedFindings({ r, scale }, coveredRects) {
       spans.push({ start: text.length, end: text.length + w.text.length, bbox: w.bbox });
       text += w.text;
     }
-    for (const p of findPatterns(text)) {
+    // 앞뒤 줄 글자는 은행 이름 같은 곁 낱말을 볼 때만 쓴다(patterns.js nearBank)
+    for (const p of findPatterns(text, { context: { before: lineText(lines[li - 1]), after: lineText(lines[li + 1]) } })) {
       const ws = spans.filter((s) => s.start < p.end && p.start < s.end);
       if (!ws.length) continue;
       // 세로로 선 '낱말'·위아래로 쌓인 낱말(글자 인식이 표의 세로 칸을 한 줄로 읽음)은 번호·이름 꼴로 보지 않는다. 번호·이름은 가로로 쓴다
@@ -222,7 +226,7 @@ function exposedFindings({ r, scale }, coveredRects) {
       if (coveredRects.some((c) => rectArea(intersect(c, rect)) > 0.3 * rectArea(rect))) continue;
       out.push({ source: 'exposed', level: 'exposed', rect, pattern: p, title: `가리지 않은 ${p.label}이 보여요`, detail: `${maskValue(p)} — 올리기 전에 덮을지 보세요.` });
     }
-  }
+  });
   return { findings: out, text: normalizeOcrText(r.text || '') };
 }
 
@@ -231,8 +235,11 @@ function exposedFindings({ r, scale }, coveredRects) {
 // 그런 가림은 사용자가 '가린 곳 짚기'로 알려 주면 checkMarks()가 읽어 본다.
 export const AUTO_KINDS = ['mosaic', 'opaque'];
 
-export async function checkPhoto(img, engines, { onStep = () => {}, skipWhole = false, anchor = true, autoKinds = AUTO_KINDS } = {}) {
+// capture: 화면 캡처인가(true/false). 화면은 처음 고른 그림으로 한 번 정해 넘긴다(덮은 뒤 다시 점검하면 단색 칸 때문에 더 캡처처럼 보이므로).
+// 넘기지 않으면 이 그림의 화소로 가늠한다(source.js).
+export async function checkPhoto(img, engines, { onStep = () => {}, skipWhole = false, anchor = true, autoKinds = AUTO_KINDS, capture } = {}) {
   const t0 = now();
+  const source = capture === undefined ? judgeSource(img) : { capture: !!capture, why: 'given', flat: null };
   const ocrOk = !!engines.ocr?.available;
   const findings = [];
   // 1) 사진 전체 글자를 먼저 읽는다. 2) 글자 덩어리 둘레만 잘라 그 안에서 가린 흔적을 찾는다.
@@ -276,7 +283,7 @@ export async function checkPhoto(img, engines, { onStep = () => {}, skipWhole = 
     findings.push(...ex.findings);
   }
   await onStep('reflect', '비칠 수 있는 곳 찾는 중');
-  const zones = await findReflectionZones(img, engines);
+  const zones = await findReflectionZones(img, engines, { capture: source.capture });
   for (const z of zones.zones) {
     const zoom = zoomZone(img, z.rect);
     const f = { source: 'reflect', level: 'reflect', rect: z.rect, zone: z, zoom, title: `${z.label}: 키워서 보세요`, detail: z.why };
@@ -307,6 +314,7 @@ export async function checkPhoto(img, engines, { onStep = () => {}, skipWhole = 
     findings,
     traces,
     engines: { ocr: ocrOk, faceLandmarks: !!engines.faceLandmarks?.available, objects: !!engines.objects?.available, reflectNote: zones.note },
+    source,
     summary: summarize(findings),
     ms: now() - t0,
   };

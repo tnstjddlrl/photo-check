@@ -56,11 +56,13 @@ export function eyeZones(faces, img) {
   return out;
 }
 
-export function objectZones(objs, img) {
+// capture: 화면 캡처로 본 그림(source.js judgeSource). 캡처에는 사진 속 기기가 없으므로 화면(TV·노트북·휴대폰) 칸을 만들지 않는다.
+export function objectZones(objs, img, { capture = false } = {}) {
   const out = [];
   for (const o of objs) {
     const def = REFLECTIVE[o.label];
     if (!def || (o.score ?? 1) < 0.3) continue;
+    if (def.screen && capture) continue;
     const rect = clampRect(o.box, img.width, img.height);
     if (rect.w < 16 || rect.h < 16) continue;
     let dark = false, why = '겉면에 사람·방 안이 비칠 수 있어요.';
@@ -69,6 +71,9 @@ export function objectZones(objs, img) {
       const inner = { x: rect.x + rect.w * 0.15, y: rect.y + rect.h * 0.15, w: rect.w * 0.7, h: rect.h * 0.7 };
       dark = meanLum(img, clampRect(inner, img.width, img.height)) < 60;
       why = dark ? '꺼진 화면은 거울처럼 찍는 사람을 비춰요.' : '켜진 화면이라도 겉유리에 비칠 수 있어요.';
+      // 켜진 화면이 그림 거의 전체(가로·세로 90% 이상)면 사진 속 기기가 아니라 화면 캡처나 화면만 찍은 그림이다(캡처로 못 알아본 경우 대비).
+      // 꺼진 화면은 그래도 남긴다(꺼진 TV를 가까이 찍으면 찍는 사람이 비침).
+      if (!dark && rect.w >= 0.9 * img.width && rect.h >= 0.9 * img.height) continue;
     }
     out.push({ type: 'object', object: o.label, rect, label: dark ? `꺼진 ${def.label}` : def.label, why, priority: dark ? 3 : 1, score: o.score, screen: !!def.screen, dark });
   }
@@ -86,12 +91,12 @@ export function objectZones(objs, img) {
   return out.filter((z) => z.screen || best.get(z.object) === z);
 }
 
-export async function findReflectionZones(img, engines) {
+export async function findReflectionZones(img, engines, { capture = false } = {}) {
   const zones = [];
   const notes = [];
   if (engines.faceLandmarks?.available) zones.push(...eyeZones(await engines.faceLandmarks.detect(img), img));
   else notes.push('얼굴 점 엔진 없음');
-  if (engines.objects?.available) zones.push(...objectZones(await engines.objects.detect(img), img));
+  if (engines.objects?.available) zones.push(...objectZones(await engines.objects.detect(img), img, { capture }));
   else notes.push('물체 찾기 엔진 없음');
   zones.sort((a, b) => b.priority - a.priority);
   return { zones: zones.slice(0, 6), note: notes.length ? notes.join(', ') + ' → 돋보기로 직접 키워 보세요' : '' };
