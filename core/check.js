@@ -223,7 +223,9 @@ function exposedFindings({ r, scale }, coveredRects) {
       const hs = ws.map((s) => s.bbox.y1 - s.bbox.y0).sort((a, b) => a - b);
       const spanH = Math.max(...ws.map((s) => s.bbox.y1)) - Math.min(...ws.map((s) => s.bbox.y0));
       const spanW = Math.max(...ws.map((s) => s.bbox.x1)) - Math.min(...ws.map((s) => s.bbox.x0));
-      if (spanH > spanW || spanH > 2 * hs[hs.length >> 1]) continue;
+      // 다만 가로로 긴 값은 남긴다: 사용자 실제 성적증명서 사진(2026-12-08)에서 생년월일 줄의 깨진 글자 몇 개가 줄 높이 두 배로 읽혀
+      // 값 전체 높이가 낱말 높이의 2.3배가 됐지만, 값의 너비는 높이보다 훨씬 컸다(가로로 쓴 한 줄).
+      if (spanH > spanW || (spanH > 2 * hs[hs.length >> 1] && spanH > 0.5 * spanW)) continue;
       const x0 = Math.min(...ws.map((s) => s.bbox.x0)) / scale, y0 = Math.min(...ws.map((s) => s.bbox.y0)) / scale;
       const x1 = Math.max(...ws.map((s) => s.bbox.x1)) / scale, y1 = Math.max(...ws.map((s) => s.bbox.y1)) / scale;
       const rect = { x: Math.round(x0), y: Math.round(y0), w: Math.round(x1 - x0), h: Math.round(y1 - y0) };
@@ -373,7 +375,7 @@ export function metaFindings(exif) {
     source: 'meta', level: 'meta', rect: null,
     title: '사진 파일에 찍은 곳(GPS 위치)이 들어 있어요',
     detail: `파일을 그대로 보내면 집·학교 위치가 함께 갈 수 있어요(올리는 곳에 따라 지워 주기도 해요).${more.length ? ` ${more.join('·')}도 들어 있어요.` : ''}`,
-    note: "'숨은 정보 지운 사진 저장'으로 저장한 사진에는 위치가 없어요.",
+    note: "'숨은 정보 지운 사진 저장'으로 저장한 사진은 숨은 정보 없이 저장돼요.",
   }];
 }
 
