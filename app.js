@@ -100,7 +100,7 @@ async function startWith(blob, sample = null) {
   // 예시 사진은 가린 곳을 미리 짚어 둔다(사진 좌표 → 줄인 그림 좌표)
   marks = (sample?.marks || []).map((r) => ({ x: Math.round(r.x * f), y: Math.round(r.y * f), w: Math.round(r.w * f), h: Math.round(r.h * f) }));
   $('markStatus').textContent = marks.length ? '예시는 가린 곳을 미리 짚어 두었어요. 다른 곳도 짚어 보세요.' : '';
-  $('save').hidden = true;
+  clearSave();
   setMarking(false);
   await runCheck();
 }
@@ -332,15 +332,28 @@ function applyCover(rects) {
   prepareSave();
 }
 
+// 저장 링크 비우기: 새 사진을 고르면 앞 사진의 저장 링크가 남지 않게 한다.
+// saveSeq: 앞 사진의 toBlob이 늦게 끝나 새 사진의 링크를 덮어쓰지 않게 한다
+let saveSeq = 0;
+function clearSave() {
+  const a = $('save');
+  saveSeq++;
+  a.hidden = true;
+  if (a.href) URL.revokeObjectURL(a.href);
+  a.removeAttribute('href');
+}
+
 // 저장: 새로 그린 그림이라 위치 같은 숨은 정보(EXIF)가 빠진다
 function prepareSave() {
   const a = $('save');
   const need = changed || !!exif?.gps;
-  a.hidden = !need;
-  if (!need) return;
+  if (!need) { clearSave(); return; }
+  const seq = ++saveSeq;
+  a.hidden = false;
   a.textContent = changed ? '고친 사진 저장' : '숨은 정보 지운 사진 저장';
   const c = toCanvas(work);
   c.toBlob((b) => {
+    if (seq !== saveSeq) return;
     if (a.href) URL.revokeObjectURL(a.href);
     a.href = URL.createObjectURL(b);
   }, 'image/jpeg', 0.92);
